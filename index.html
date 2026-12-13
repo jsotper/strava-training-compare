@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Training Compare</title>
+<meta name="claude:search" content="A desktop-style training log app that loads your Strava activities and compares them by year, month or week and by sport. It shows totals and changes, cumulative progress lines, pace and speed trends, personal records and best efforts, achievements, streaks and milestones. Deep blue app window with sky-blue bars and pink highlights, similar to a Strava training calendar or a Garmin Connect reports page.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f2f52;--bg3:#163a63;--line:#24507e;--ink:#ffffff;--mute:#a9c3dc;--sky:#8fd3ff;--pink:#ff5c8a;--gold:#ffd166}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,-apple-system,sans-serif;overflow-x:clip}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+a{color:var(--sky)}
+h2{font-weight:300;font-size:clamp(26px,3.4vw,40px);line-height:1.05;margin:0 0 6px}
+h3{font-size:17px;font-weight:600;margin:0 0 10px}
+.mute{color:var(--mute)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);app-region:drag}
+#top>*{app-region:no-drag}
+body.app #top{padding-left:84px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;app-region:drag}
+.brand svg{flex:none}
+.brand b{font-size:19px;font-weight:700;letter-spacing:-.01em}
+.brand span{display:block;font-size:13px;color:var(--mute);line-height:1.2}
+#status{font-size:13px;color:var(--mute)}
+.btn{min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--bg2)}
+.btn:hover{border-color:var(--sky)}
+.btn.pri{background:var(--sky);border-color:var(--sky);color:#0a2540;font-weight:600}
+.btn[disabled]{opacity:.5;cursor:default}
+#prog{height:3px;background:transparent;overflow:hidden}
+#prog i{display:block;height:100%;width:0;background:var(--pink);transition:width .3s}
+</style>
+<header id="top">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#163a63"/><rect x="7" y="18" width="4" height="9" rx="1" fill="#8fd3ff"/><rect x="13" y="13" width="4" height="14" rx="1" fill="#8fd3ff"/><rect x="19" y="9" width="4" height="18" rx="1" fill="#ff5c8a"/><rect x="25" y="15" width="3" height="12" rx="1" fill="#8fd3ff"/></svg>
+    <div><b>Training Compare</b><span id="who">Your Strava activities</span></div>
+  </div>
+  <span id="status">Connecting…</span>
+  <button class="btn" id="syncBtn" type="button">Sync</button>
+  <button class="btn" id="fullBtn" type="button" title="Reload every activity from Strava">Full resync</button>
+  <button class="btn pri" id="installBtn" type="button" hidden>Install as Mac app</button>
+  <claude-header></claude-header>
+</header>
+<div id="prog"><i></i></div>
+
+<style>
+#ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:16px clamp(16px,3vw,32px) 0}
+.seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{border:0;background:none;min-height:38px;padding:0 16px;border-radius:999px;color:var(--mute)}
+.seg button.on{background:var(--ink);color:var(--bg);font-weight:600}
+label.sel{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+select{min-height:40px;font-size:16px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:0 10px}
+#sports{display:flex;gap:8px;overflow-x:auto;padding:12px clamp(16px,3vw,32px) 4px;scrollbar-width:thin}
+.chip{flex:none;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:none;font-size:14px;color:var(--mute)}
+.chip b{font-weight:600;color:var(--ink);margin-left:4px}
+.chip.on{background:var(--pink);border-color:var(--pink);color:#fff}
+.chip.on b{color:#fff}
+#tabs{display:flex;gap:4px;overflow-x:auto;padding:10px clamp(16px,3vw,32px) 0;border-bottom:1px solid var(--line)}
+#tabs button{flex:none;border:0;background:none;min-height:44px;padding:0 14px;color:var(--mute);border-bottom:3px solid transparent;font-weight:500}
+#tabs button.on{color:var(--ink);border-bottom-color:var(--sky)}
+</style>
+<div id="ctl">
+  <div class="seg" id="gran" role="group" aria-label="Period">
+    <button type="button" data-g="year">Year</button><button type="button" data-g="month">Month</button><button type="button" data-g="week">Week</button>
+  </div>
+  <label class="sel">Chart <select id="metric"></select></label>
+</div>
+<div id="sports" role="group" aria-label="Sport"></div>
+<nav id="tabs"></nav>
+
+<style>
+main{padding:22px clamp(16px,3vw,32px) 40px;max-width:1400px}
+.head{display:flex;flex-wrap:wrap;align-items:end;gap:8px 20px;margin-bottom:18px}
+.head .nav{display:flex;gap:6px;margin-left:auto}
+.nav button{min-width:44px;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg2)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:22px}
+.kpi{background:var(--bg);padding:14px 16px}
+.kpi small{display:block;font-size:13px;color:var(--mute)}
+.kpi strong{display:block;font-size:clamp(24px,2.6vw,32px);font-weight:300;line-height:1.15;margin:2px 0}
+.kpi em{font-style:normal;font-size:13px;display:block;color:var(--mute)}
+.up{color:var(--sky)!important}.dn{color:var(--pink)!important}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:18px}
+.grid2>.panel{margin-bottom:0}
+.chart{width:100%;overflow:hidden}
+.chart svg{display:block}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .ax{fill:var(--mute);font-size:12px}
+.chart .b{fill:var(--sky);opacity:.75}
+.chart .b2{fill:var(--gold)}
+.chart .bar.on .b{fill:var(--pink);opacity:1}
+.chart .bar{cursor:pointer}
+.chart .hit{fill:transparent}
+.chart .bar:hover .b{opacity:1}
+.hb{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr) auto;gap:6px 12px;align-items:center;font-size:14px}
+.t{height:12px;border-radius:6px;background:var(--bg3);overflow:hidden}
+.t i{display:block;height:100%;background:var(--sky);border-radius:6px}
+.t i.p{background:var(--pink)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:500;color:var(--mute);text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--bg3);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+tr.on td{background:var(--bg3)}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--bg3)}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.empty{padding:60px 0;text-align:center;color:var(--mute)}
+.empty h2{color:var(--ink)}
+.toggles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.toggles .chip{min-height:34px}
+.cmp{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr) auto;gap:4px 12px;align-items:center;font-size:14px}
+.cmp .two{display:grid;gap:3px}
+.cmp .two .t{height:9px}
+.rec{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.rec div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.rec small{display:block;color:var(--mute);font-size:13px}
+.rec strong{display:block;font-size:24px;font-weight:300;line-height:1.2}
+.rec span{display:block;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.best{color:var(--pink);font-weight:600}
+.ms{display:flex;flex-wrap:wrap;gap:8px}
+.ms span{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px}
+.ms span.done{background:var(--bg3);border-color:var(--sky)}
+.ms span.next{border-style:dashed;border-color:var(--pink)}
+.err{background:#3a1430;border:1px solid var(--pink);border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:14px}
+footer{padding:0 clamp(16px,3vw,32px) 30px;font-size:13px;color:var(--mute);max-width:900px}
+</style>
+<main id="view"><div class="empty"><h2>Loading your training</h2><p>Connecting to Strava…</p></div></main>
+<footer>Activity data comes live from your Strava account through Claude's Strava connector and is kept on this device so it opens fast. Totals, averages, streaks, milestones and the records marked “computed” are worked out here from your activity list. Best efforts come straight from Strava.</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DOW=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+let ACTS=LS.get('sc.acts',[]);
+let META=LS.get('sc.meta',{});
+let BE=LS.get('sc.be',{});
+const UI=Object.assign({g:'month',sport:'all',metric:'d',view:'overview',sel:null,a:null,b:null,cum:null,be:'Run'},LS.get('sc.ui',{}));
+const saveUI=()=>LS.set('sc.ui',UI);
+let lastErr='';
+
+/* ---------- dates & periods ---------- */
+const NOW=new Date(),TY=NOW.getFullYear(),TM=NOW.getMonth()+1,TD=NOW.getDate();
+const UTC=(y,m,d)=>Date.UTC(y,m-1,d);
+const doy=(y,m,d)=>(UTC(y,m,d)-UTC(y,1,1))/864e5+1;
+function isoWeek(y,m,d){const t=new Date(UTC(y,m,d));const wd=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-wd);const wy=t.getUTCFullYear();return [wy,Math.ceil(((t-Date.UTC(wy,0,1))/864e5+1)/7)]}
+const wkKeyD=dt=>{const r=isoWeek(dt.getUTCFullYear(),dt.getUTCMonth()+1,dt.getUTCDate());return r[0]+'-W'+pad(r[1])};
+function wkMon(k){const wy=+k.slice(0,4),wk=+k.slice(6);const j4=new Date(Date.UTC(wy,0,4));const wd=j4.getUTCDay()||7;return new Date(Date.UTC(wy,0,4-(wd-1)+(wk-1)*7))}
+const addD=(dt,n)=>new Date(dt.getTime()+n*864e5);
+const fmtDate=t=>{const y=+t.slice(0,4),m=+t.slice(5,7),d=+t.slice(8,10);return d+' '+MON[m-1]+' '+y};
+const G={
+ year:{name:'year',key:a=>a.Y,of:(y,m,d)=>''+y,label:k=>k,short:k=>k,next:k=>''+(+k+1),prev:k=>''+(+k-1),yearAgo:null,
+  len:k=>{const y=+k;return (y%4===0&&y%100!==0)||y%400===0?366:365},off:(y,m,d)=>doy(y,m,d),
+  ticks:k=>MON.map((n,i)=>[doy(+k,i+1,1),n]).filter((t,i)=>i%2===0),win:99,prevName:'previous year'},
+ month:{name:'month',key:a=>a.M,of:(y,m)=>y+'-'+pad(m),label:k=>MON[+k.slice(5)-1]+' '+k.slice(0,4),
+  short:k=>{const m=+k.slice(5);return m===1?'Jan '+k.slice(2,4):MON[m-1]},
+  next:k=>{let y=+k.slice(0,4),m=+k.slice(5)+1;if(m>12){m=1;y++}return y+'-'+pad(m)},
+  prev:k=>{let y=+k.slice(0,4),m=+k.slice(5)-1;if(m<1){m=12;y--}return y+'-'+pad(m)},
+  yearAgo:k=>(+k.slice(0,4)-1)+k.slice(4),
+  len:k=>new Date(Date.UTC(+k.slice(0,4),+k.slice(5),0)).getUTCDate(),off:(y,m,d)=>d,
+  ticks:k=>[1,8,15,22,29].map(d=>[d,d+' '+MON[+k.slice(5)-1]]),win:36,prevName:'previous month'},
+ week:{name:'week',key:a=>a.W,of:(y,m,d)=>{const r=isoWeek(y,m,d);return r[0]+'-W'+pad(r[1])},
+  label:k=>{const m=wkMon(k),e=addD(m,6);return 'Week '+(+k.slice(6))+' · '+m.getUTCDate()+' '+MON[m.getUTCMonth()]+' – '+e.getUTCDate()+' '+MON[e.getUTCMonth()]+' '+e.getUTCFullYear()},
+  short:k=>'W'+(+k.slice(6)),next:k=>wkKeyD(addD(wkMon(k),7)),prev:k=>wkKeyD(addD(wkMon(k),-7)),
+  yearAgo:k=>{const kk=(+k.slice(0,4)-1)+k.slice(4);return wkKeyD(wkMon(kk))===kk?kk:(+k.slice(0,4)-1)+'-W52'},
+  len:()=>7,off:(y,m,d)=>new Date(UTC(y,m,d)).getUTCDay()||7,ticks:()=>DOW.map((n,i)=>[i+1,n]),win:52,prevName:'previous week'}
+};
+const g=()=>G[UI.g];
+const curKey=()=>g().of(TY,TM,TD);
+function allKeys(){if(!ACTS.length)return[];const P=g();let k=P.key(ACTS[0]);const end=curKey(),out=[];let i=0;while(k<=end&&i++<6000){out.push(k);k=P.next(k)}return out}
+
+/* ---------- sports & units ---------- */
+const SPORT={Run:'Run',TrailRun:'Trail run',VirtualRun:'Virtual run',Ride:'Ride',EBikeRide:'E-bike ride',EMountainBikeRide:'E-MTB ride',MountainBikeRide:'Mountain bike',GravelRide:'Gravel ride',VirtualRide:'Virtual ride',Walk:'Walk',Hike:'Hike',Swim:'Swim',WeightTraining:'Weight training',Workout:'Workout',Yoga:'Yoga',AlpineSki:'Alpine ski',BackcountrySki:'Backcountry ski',NordicSki:'Nordic ski',Rowing:'Rowing',VirtualRow:'Virtual row',Elliptical:'Elliptical',StairStepper:'Stair stepper',Snowshoe:'Snowshoe',Crossfit:'CrossFit',HighIntensityIntervalTraining:'HIIT',Pilates:'Pilates'};
+const sportName=s=>SPORT[s]||String(s).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/ (\w)/g,(m,c)=>' '+c.toLowerCase());
+const PACE=new Set(['Run','TrailRun','VirtualRun','Walk','Hike','Snowshoe','NordicSki','Wheelchair']);
+const SWIM=new Set(['Swim']);
+const minFast=s=>PACE.has(s)?3000:SWIM.has(s)?400:/Ride/.test(s)?10000:1000;
+const num=(v,dp=0)=>v.toLocaleString('en-GB',{maximumFractionDigits:dp,minimumFractionDigits:dp});
+const km=m=>num(m/1000,m<100000?1:0)+' km';
+const hm=s=>{s=Math.round(s/60);return Math.floor(s/60)+'h '+pad(s%60)+'m'};
+const elev=m=>num(Math.round(m))+' m';
+const mss=sec=>{sec=Math.round(sec);return Math.floor(sec/60)+':'+pad(sec%60)};
+const hms=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600);return h?h+':'+pad(Math.floor(sec%3600/60))+':'+pad(sec%60):mss(sec)};
+function speedFmt(sp,ms){if(!ms||!isFinite(ms))return '–';if(PACE.has(sp))return mss(1000/ms)+' /km';if(SWIM.has(sp))return mss(100/ms)+' /100m';return num(ms*3.6,1)+' km/h'}
+const speedLabel=sp=>PACE.has(sp)||SWIM.has(sp)?'Avg pace':'Avg speed';
+
+const M={
+ d:{l:'Distance',f:km,t:v=>num(v/1000,v<10000?1:0)+' km'},
+ mv:{l:'Moving time',f:hm,t:v=>num(v/3600,v<36000?1:0)+' h'},
+ e:{l:'Elevation gain',f:elev,t:v=>num(v)+' m'},
+ n:{l:'Activities',f:v=>num(v),t:v=>num(v)},
+ act:{l:'Active days',f:v=>num(v),t:v=>num(v)},
+ cal:{l:'Calories',f:v=>num(v)+' kcal',t:v=>num(v)},
+ re:{l:'Relative effort',f:v=>num(v),t:v=>num(v)}
+};
+
+/* ---------- data prep ---------- */
+function prep(){for(const a of ACTS){const y=+a.t.slice(0,4),m=+a.t.slice(5,7),d=+a.t.slice(8,10);a.y=y;a.m=m;a.dd=d;a.D=a.t.slice(0,10);a.Y=''+y;a.M=y+'-'+pad(m);a.W=G.week.of(y,m,d)}}
+prep();
+const F=()=>UI.sport==='all'?ACTS:ACTS.filter(a=>a.s===UI.sport);
+function group(list,P){const mp=new Map();for(const a of list){const k=P.key(a);let v=mp.get(k);if(!v)mp.set(k,v=[]);v.push(a)}return mp}
+function agg(list){const r={n:0,d:0,mv:0,e:0,cal:0,re:0,a:0,p:0,k:0,act:0,sd:0,sm:0};const days=new Set();for(const a of list||[]){r.n++;r.d+=a.d;r.mv+=a.mv;r.e+=a.e;r.cal+=a.cal;r.re+=a.re;r.a+=a.a;r.p+=a.p;r.k+=a.k;days.add(a.D);if(a.d>0&&a.mv>0){r.sd+=a.d;r.sm+=a.mv}}r.act=days.size;r.spd=r.sm?r.sd/r.sm:0;return r}
+function delta(c,p,name){if(!p)return c?'<em>new vs '+esc(name)+'</em>':'<em>&nbsp;</em>';const x=(c-p)/p*100;return '<em class="'+(x>=0?'up':'dn')+'">'+(x>=0?'+':'')+num(x)+'% vs '+esc(name)+'</em>'}
+const link=a=>'<a href="https://www.strava.com/activities/'+encodeURIComponent(a.id)+'" target="_blank" rel="noopener">'+esc(a.n||'Activity')+'</a>';
+
+/* ---------- charts ---------- */
+let charts=[];
+function bars(host,items,o){
+ const draw=()=>{const W=host.clientWidth||600,H=o.h||220,pl=54,pb=26,pt=10,ih=H-pt-pb;
+  const max=Math.max(1e-9,...items.map(i=>i.v));const n=items.length||1;const bw=(W-pl-4)/n;
+  const step=Math.max(1,Math.ceil(n/Math.max(1,Math.floor((W-pl)/52))));
+  let s='<svg width="'+W+'" height="'+H+'" role="img" aria-label="'+esc(o.aria||'Bar chart')+'">';
+  for(let i=0;i<=3;i++){const y=pt+ih*(1-i/3);s+='<line x1="'+pl+'" x2="'+W+'" y1="'+y+'" y2="'+y+'" class="grid"/><text x="'+(pl-6)+'" y="'+(y+4)+'" text-anchor="end" class="ax">'+esc(o.tick(max*i/3))+'</text>'}
+  items.forEach((it,i)=>{const x=pl+i*bw,w=Math.max(1,bw*.72),h=ih*it.v/max;
+   s+='<g class="bar'+(it.k===o.sel?' on':'')+'" data-k="'+esc(it.k)+'"><rect class="hit" x="'+x+'" y="'+pt+'" width="'+bw+'" height="'+ih+'"/><rect class="b" x="'+(x+(bw-w)/2)+'" y="'+(H-pb-h)+'" width="'+w+'" height="'+Math.max(0,h)+'" rx="2"/>';
+   if(it.v2){const h2=ih*it.v2/max;s+='<rect class="b2" x="'+(x+(bw-w)/2)+'" y="'+(H-pb-h2)+'" width="'+w+'" height="'+Math.max(0,h2)+'" rx="2"/>'}
+   s+='<title>'+esc(it.title)+'</title></g>';
+   if(i%step===0)s+='<text x="'+(x+bw/2)+'" y="'+(H-8)+'" text-anchor="middle" class="ax">'+esc(it.l)+'</text>'});
+  host.innerHTML=s+'</svg>';
+  if(o.pick)host.querySelectorAll('.bar').forEach(b=>b.onclick=()=>o.pick(b.dataset.k))};
+ draw();charts.push(draw)}
+function lines(host,series,o){
+ const draw=()=>{const W=host.clientWidth||600,H=o.h||260,pl=58,pr=Math.min(130,W*.22),pb=26,pt=12,ih=H-pt-pb,iw=W-pl-pr;
+  const ys=series.flatMap(s=>s.pts.map(p=>p[1]).filter(v=>v!=null));if(!ys.length){host.innerHTML='<p class="note">No data for this selection.</p>';return}
+  let ymin=o.ymin!=null?o.ymin:Math.min(...ys),ymax=Math.max(...ys);if(o.ymin==null){const pd=(ymax-ymin)*.1||ymax*.1||1;ymin=Math.max(0,ymin-pd);ymax+=pd}if(ymax<=ymin)ymax=ymin+1;
+  const X=x=>pl+(x-o.xmin)/((o.xmax-o.xmin)||1)*iw,Y=y=>pt+ih*(1-(y-ymin)/(ymax-ymin));
+  let s='<svg width="'+W+'" height="'+H+'" role="img" aria-label="'+esc(o.aria||'Line chart')+'">';
+  for(let i=0;i<=4;i++){const v=ymin+(ymax-ymin)*i/4,y=Y(v);s+='<line x1="'+pl+'" x2="'+(pl+iw)+'" y1="'+y+'" y2="'+y+'" class="grid"/><text x="'+(pl-6)+'" y="'+(y+4)+'" text-anchor="end" class="ax">'+esc(o.yfmt(v))+'</text>'}
+  const tk=o.ticks||[];const tstep=Math.max(1,Math.ceil(tk.length/Math.max(1,Math.floor(iw/60))));
+  tk.forEach((t,i)=>{if(i%tstep===0)s+='<text x="'+X(t[0])+'" y="'+(H-8)+'" text-anchor="middle" class="ax">'+esc(t[1])+'</text>'});
+  if(o.mark!=null)s+='<line x1="'+X(o.mark)+'" x2="'+X(o.mark)+'" y1="'+pt+'" y2="'+(pt+ih)+'" stroke="#a9c3dc" stroke-dasharray="3 4"/>';
+  const ends=[];
+  series.forEach(se=>{let d='',pen=false,last=null;se.pts.forEach(p=>{if(p[1]==null){pen=false;return}d+=(pen?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);pen=true;last=p});
+   s+='<path d="'+d+'" fill="none" stroke="'+se.c+'" stroke-width="'+(se.w||2.2)+'" stroke-linejoin="round"/>';
+   if(o.dots)se.pts.forEach(p=>{if(p[1]!=null)s+='<circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="3.5" fill="'+se.c+'"><title>'+esc((p[2]||'')+': '+o.yfmt(p[1]))+'</title></circle>'});
+   if(last&&se.name)ends.push({y:Y(last[1]),x:X(last[0]),t:se.name+(o.endVal?' · '+o.yfmt(last[1]):''),c:se.c})});
+  ends.sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<15)ends[i].y=ends[i-1].y+15;
+  ends.forEach(e=>{s+='<text x="'+(e.x+6)+'" y="'+(e.y+4)+'" fill="'+e.c+'" font-size="12" font-weight="600">'+esc(e.t)+'</text>'});
+  host.innerHTML=s+'</svg>'};
+ draw();charts.push(draw)}
+let lastW=0;new ResizeObserver(()=>{const w=$('#view').clientWidth;if(Math.abs(w-lastW)>4){lastW=w;charts.forEach(f=>f())}}).observe($('#view'));
+const COLORS=['#ff5c8a','#8fd3ff','#ffd166','#ffffff','#c3a6ff','#7fe3d1','#ffa36c','#9fb4ff'];
+const hbar=(label,v,max,txt,pink)=>'<div>'+label+'</div><div class="t"><i class="'+(pink?'p':'')+'" style="width:'+(max?Math.max(.5,v/max*100):0)+'%"></i></div><div>'+txt+'</div>';
+
+/* ---------- selection helpers ---------- */
+function selKey(keys){if(!UI.sel||!keys.includes(UI.sel))UI.sel=keys[keys.length-1];return UI.sel}
+const isCur=k=>k===curKey();
+function opt(keys,sel){return keys.slice().reverse().map(k=>'<option value="'+esc(k)+'"'+(k===sel?' selected':'')+'>'+esc(g().label(k))+'</option>').join('')}
+function headNav(keys,sel,title,sub){return '<div class="head"><div><h2>'+title+'</h2><div class="mute">'+sub+'</div></div><div class="nav"><button type="button" data-nav="-1" aria-label="Previous period">‹</button><select id="pickSel" aria-label="Period">'+opt(keys,sel)+'</select><button type="button" data-nav="1" aria-label="Next period">›</button></div></div>'}
+function bindNav(keys){const s=$('#pickSel');if(s)s.onchange=()=>{UI.sel=s.value;render()};document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{const i=keys.indexOf(UI.sel)+ +b.dataset.nav;if(i>=0&&i<keys.length){UI.sel=keys[i];render()}})}
+const sportTxt=()=>UI.sport==='all'?'all sports':sportName(UI.sport).toLowerCase();
+
+/* ---------- views ---------- */
+function vOverview(V){
+ const P=g(),keys=allKeys(),list=F(),grp=group(list,P),sel=selKey(keys);
+ const c=agg(grp.get(sel)),pv=agg(grp.get(P.prev(sel))),ya=P.yearAgo?agg(grp.get(P.yearAgo(sel))):null;
+ const pvN=P.label(P.prev(sel)),yaN=P.yearAgo?P.label(P.yearAgo(sel)):'';
+ const kp=(m,lab)=>'<div class="kpi"><small>'+lab+'</small><strong>'+M[m].f(c[m])+'</strong>'+delta(c[m],pv[m],pvN)+(ya?delta(c[m],ya[m],yaN):'')+'</div>';
+ const i=keys.indexOf(sel);let endI=keys.length;if(i<keys.length-P.win)endI=Math.min(keys.length,i+1+Math.floor(P.win/4));
+ const winK=keys.slice(Math.max(0,endI-P.win),endI);
+ const mix=new Map();for(const a of grp.get(sel)||[]){const r=mix.get(a.s)||{n:0,d:0,mv:0};r.n++;r.d+=a.d;r.mv+=a.mv;mix.set(a.s,r)}
+ const mixA=[...mix].sort((a,b)=>b[1].mv-a[1].mv);const mxMv=Math.max(0,...mixA.map(x=>x[1].mv));
+ const single=UI.sport!=='all';
+ const top=(grp.get(sel)||[]).slice().sort((a,b)=>b.d-a.d).slice(0,6);
+ const rows=winK.slice().reverse().map(k=>{const r=agg(grp.get(k)),p=agg(grp.get(P.prev(k)));const dx=p.d?(r.d-p.d)/p.d*100:null;
+  return '<tr class="click'+(k===sel?' on':'')+'" data-k="'+esc(k)+'"><td>'+esc(P.label(k))+(isCur(k)?' <span class="mute">(so far)</span>':'')+'</td><td>'+r.n+'</td><td>'+km(r.d)+'</td><td>'+hm(r.mv)+'</td><td>'+elev(r.e)+'</td>'+(single?'<td>'+speedFmt(UI.sport,r.spd)+'</td>':'')+'<td>'+r.act+'</td><td>'+r.p+'</td><td class="'+(dx==null?'':dx>=0?'up':'dn')+'">'+(dx==null?'–':(dx>=0?'+':'')+num(dx)+'%')+'</td></tr>'}).join('');
+ V.innerHTML=headNav(keys,sel,esc(P.label(sel)),esc(sportTxt())+(isCur(sel)?' · in progress':'')+' · compared with the '+P.prevName+(ya?' and the same '+P.name+' a year earlier':''))
+ +'<div class="kpis">'+kp('d','Distance')+kp('mv','Moving time')+kp('e','Elevation gain')+kp('n','Activities')+kp('act','Active days')+(single?'<div class="kpi"><small>'+speedLabel(UI.sport)+'</small><strong>'+speedFmt(UI.sport,c.spd)+'</strong><em>'+speedFmt(UI.sport,pv.spd)+' in '+esc(pvN)+'</em>'+(ya?'<em>'+speedFmt(UI.sport,ya.spd)+' in '+esc(yaN)+'</em>':'')+'</div>':kp('re','Relative effort'))+'</div>'
+ +'<div class="panel"><h3>'+M[UI.metric].l+' per '+P.name+'</h3><div class="chart" id="c1"></div><p class="note">Click a bar to open that '+P.name+'.</p></div>'
+ +'<div class="grid2"><div class="panel"><h3>'+(single?'Longest activities':'Sport mix by time')+' · '+esc(P.label(sel))+'</h3>'
+ +(single?(top.length?'<table><tr><th>Activity</th><th>Date</th><th>Distance</th><th>'+speedLabel(UI.sport)+'</th></tr>'+top.map(a=>'<tr><td>'+link(a)+'</td><td>'+fmtDate(a.t)+'</td><td>'+km(a.d)+'</td><td>'+speedFmt(a.s,a.mv?a.d/a.mv:0)+'</td></tr>').join('')+'</table>':'<p class="note">No activities.</p>')
+  :(mixA.length?'<div class="hb">'+mixA.map(([s,r])=>hbar(esc(sportName(s)),r.mv,mxMv,hm(r.mv)+' · '+r.n+'×')).join('')+'</div>':'<p class="note">No activities.</p>'))
+ +'</div><div class="panel"><h3>Achievements · '+esc(P.label(sel))+'</h3><div class="rec"><div><small>Achievements</small><strong>'+c.a+'</strong><span>'+pv.a+' in '+esc(pvN)+'</span></div><div><small>Personal records</small><strong>'+c.p+'</strong><span>'+pv.p+' in '+esc(pvN)+'</span></div><div><small>Kudos received</small><strong>'+c.k+'</strong><span>'+pv.k+' in '+esc(pvN)+'</span></div><div><small>Calories</small><strong>'+num(c.cal)+'</strong><span>'+num(pv.cal)+' in '+esc(pvN)+'</span></div></div></div></div>'
+ +'<div class="panel" style="margin-top:18px"><h3>All '+P.name+'s</h3><div class="scroll"><table><tr><th>'+P.name[0].toUpperCase()+P.name.slice(1)+'</th><th>Activities</th><th>Distance</th><th>Time</th><th>Elevation</th>'+(single?'<th>'+speedLabel(UI.sport)+'</th>':'')+'<th>Active days</th><th>PRs</th><th>Distance vs previous</th></tr>'+rows+'</table></div></div>';
+ bindNav(keys);
+ bars($('#c1'),winK.map(k=>{const r=agg(grp.get(k));return {k,l:P.short(k),v:r[UI.metric],title:P.label(k)+': '+M[UI.metric].f(r[UI.metric])}}),{sel,tick:M[UI.metric].t,aria:M[UI.metric].l+' per '+P.name,pick:k=>{UI.sel=k;render()}});
+ V.querySelectorAll('tr[data-k]').forEach(r=>r.onclick=()=>{UI.sel=r.dataset.k;render();scrollTo({top:0,behavior:'smooth'})});
+}
+
+function cumSeries(list,P,k,m){const len=P.len(k),arr=new Array(len+1).fill(0),days=new Set();
+ for(const a of list){const o=P.off(a.y,a.m,a.dd);if(o<1||o>len)continue;if(m==='act'){if(days.has(a.D))continue;days.add(a.D);arr[o]+=1}else arr[o]+=m==='n'?1:a[m]}
+ const stop=isCur(k)?P.off(TY,TM,TD):len;const pts=[[0,0]];let s=0;for(let i=1;i<=len;i++){s+=arr[i];pts.push([i,i<=stop?s:null])}return pts}
+
+function vCompare(V){
+ const P=g(),keys=allKeys(),list=F(),grp=group(list,P);
+ const cur=keys[keys.length-1];
+ if(!UI.a||!keys.includes(UI.a))UI.a=cur;
+ if(!UI.b||!keys.includes(UI.b)||UI.b===UI.a)UI.b=P.yearAgo&&keys.includes(P.yearAgo(UI.a))?P.yearAgo(UI.a):(keys.includes(P.prev(UI.a))?P.prev(UI.a):keys[0]);
+ const A=agg(grp.get(UI.a)),B=agg(grp.get(UI.b)),single=UI.sport!=='all';
+ const rowsDef=[['d','Distance',km],['mv','Moving time',hm],['e','Elevation gain',elev],['n','Activities',v=>num(v)],['act','Active days',v=>num(v)],['cal','Calories',v=>num(v)+' kcal'],['re','Relative effort',v=>num(v)],['a','Achievements',v=>num(v)],['p','Personal records',v=>num(v)],['k','Kudos',v=>num(v)]];
+ const per=(r)=>r.n?r.d/r.n:0;
+ let cmp=rowsDef.map(([m,l,f])=>{const mx=Math.max(A[m],B[m]);const dx=B[m]?(A[m]-B[m])/B[m]*100:null;return '<div>'+l+'</div><div class="two"><div class="t"><i class="p" style="width:'+(mx?A[m]/mx*100:0)+'%"></i></div><div class="t"><i style="width:'+(mx?B[m]/mx*100:0)+'%"></i></div></div><div><b>'+f(A[m])+'</b> <span class="mute">vs '+f(B[m])+'</span> <span class="'+(dx==null?'mute':dx>=0?'up':'dn')+'">'+(dx==null?'':(dx>=0?'+':'')+num(dx)+'%')+'</span></div>'}).join('');
+ const pa=per(A),pb=per(B),mx2=Math.max(pa,pb);
+ cmp+='<div>Avg distance / activity</div><div class="two"><div class="t"><i class="p" style="width:'+(mx2?pa/mx2*100:0)+'%"></i></div><div class="t"><i style="width:'+(mx2?pb/mx2*100:0)+'%"></i></div></div><div><b>'+km(pa)+'</b> <span class="mute">vs '+km(pb)+'</span></div>';
+ if(single)cmp+='<div>'+speedLabel(UI.sport)+'</div><div></div><div><b>'+speedFmt(UI.sport,A.spd)+'</b> <span class="mute">vs '+speedFmt(UI.sport,B.spd)+'</span></div>';
+ // sport breakdown
+ const sp=new Map();for(const[k,arr]of[[0,grp.get(UI.a)||[]],[1,grp.get(UI.b)||[]]])for(const a of arr){const r=sp.get(a.s)||[{n:0,d:0,mv:0},{n:0,d:0,mv:0}];r[k].n++;r[k].d+=a.d;r[k].mv+=a.mv;sp.set(a.s,r)}
+ const spRows=[...sp].sort((x,y)=>(y[1][0].mv+y[1][1].mv)-(x[1][0].mv+x[1][1].mv)).map(([s,r])=>'<tr><td>'+esc(sportName(s))+'</td><td>'+r[0].n+' / '+r[1].n+'</td><td>'+km(r[0].d)+' / '+km(r[1].d)+'</td><td>'+hm(r[0].mv)+' / '+hm(r[1].mv)+'</td></tr>').join('');
+ // cumulative
+ const cand=keys.slice(-(UI.g==='year'?keys.length:10)).reverse();
+ if(!Array.isArray(UI.cum)||!UI.cum.length||UI.cum.some(k=>!keys.includes(k)))UI.cum=[...new Set([UI.a,UI.b,P.prev(UI.a)].filter(k=>keys.includes(k)))];
+ const extra=UI.cum.filter(k=>!cand.includes(k));const chips=[...cand,...extra];
+ V.innerHTML='<div class="head"><div><h2>'+esc(P.label(UI.a))+' <span class="mute" style="font-size:.6em">vs</span> '+esc(P.label(UI.b))+'</h2><div class="mute">'+esc(sportTxt())+' · pink is the first '+P.name+', blue the second</div></div><div class="nav"><select id="selA" aria-label="First period">'+opt(keys,UI.a)+'</select><select id="selB" aria-label="Second period">'+opt(keys,UI.b)+'</select></div></div>'
+ +'<div class="panel"><h3>Side by side</h3><div class="cmp">'+cmp+'</div>'+(isCur(UI.a)||isCur(UI.b)?'<p class="note">The current '+P.name+' is still in progress. The line chart below compares it at the same point in time.</p>':'')+'</div>'
+ +'<div class="panel"><h3>Cumulative '+M[UI.metric].l.toLowerCase()+' through the '+P.name+'</h3><div class="toggles">'+chips.map(k=>'<button type="button" class="chip'+(UI.cum.includes(k)?' on':'')+'" data-c="'+esc(k)+'">'+esc(UI.g==='week'?P.short(k)+' '+k.slice(0,4):P.label(k))+'</button>').join('')+'</div><div class="chart" id="c2"></div><p class="note">Pick up to 8 '+P.name+'s. The dashed line marks today in the current '+P.name+'.</p></div>'
+ +(sp.size?'<div class="panel"><h3>By sport · '+esc(P.label(UI.a))+' / '+esc(P.label(UI.b))+'</h3><div class="scroll"><table><tr><th>Sport</th><th>Activities</th><th>Distance</th><th>Time</th></tr>'+spRows+'</table></div></div>':'');
+ $('#selA').onchange=e=>{UI.a=e.target.value;UI.cum=null;render()};
+ $('#selB').onchange=e=>{UI.b=e.target.value;UI.cum=null;render()};
+ V.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const k=b.dataset.c;const i=UI.cum.indexOf(k);if(i>=0){if(UI.cum.length>1)UI.cum.splice(i,1)}else if(UI.cum.length<8)UI.cum.push(k);render()});
+ const xmax=UI.cum.reduce((m,k)=>Math.max(m,P.len(k)),0);
+ const order=UI.cum.slice().sort().reverse();
+ lines($('#c2'),order.map((k,i)=>({name:UI.g==='week'?P.short(k)+' '+k.slice(2,4):P.label(k),c:k===UI.a?'#ff5c8a':k===UI.b?'#8fd3ff':COLORS[2+(i%6)],w:k===UI.a||k===UI.b?3:1.8,pts:cumSeries(grp.get(k)||[],P,k,UI.metric)})),{xmin:0,xmax,yfmt:M[UI.metric].t,ymin:0,ticks:P.ticks(UI.a),mark:keys.includes(curKey())&&UI.cum.includes(curKey())?P.off(TY,TM,TD):null,endVal:true,aria:'Cumulative '+M[UI.metric].l});
+}
+
+function vPerf(V){
+ const P=g(),keys=allKeys();
+ if(UI.sport==='all'){const cnt=new Map();ACTS.forEach(a=>cnt.set(a.s,(cnt.get(a.s)||0)+1));const top=[...cnt].sort((a,b)=>b[1]-a[1]).filter(x=>ACTS.some(a=>a.s===x[0]&&a.d>0)).slice(0,6);
+  V.innerHTML='<div class="empty"><h2>Pick one sport</h2><p>Pace and speed only make sense for one kind of activity.</p><div class="toggles" style="justify-content:center">'+top.map(([s,n])=>'<button type="button" class="chip" data-s="'+esc(s)+'">'+esc(sportName(s))+' <b>'+n+'</b></button>').join('')+'</div></div>';
+  V.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{UI.sport=b.dataset.s;render()});return}
+ const sp=UI.sport,list=F(),grp=group(list,P),sel=selKey(keys);
+ const winK=keys.slice(-P.win).filter(k=>grp.has(k));
+ const st=winK.map(k=>{const arr=grp.get(k),r=agg(arr);const fast=arr.filter(a=>a.d>=minFast(sp)&&a.mv>0).reduce((b,a)=>!b||a.d/a.mv>b.d/b.mv?a:b,null);const lg=arr.reduce((b,a)=>!b||a.d>b.d?a:b,null);return {k,r,fast,lg,avgD:r.n?r.d/r.n:0,avgT:r.n?r.mv/r.n:0,rePh:r.mv?r.re/(r.mv/3600):0}});
+ const best=st.filter(x=>x.r.spd).reduce((b,x)=>!b||x.r.spd>b.r.spd?x:b,null);
+ const pace=PACE.has(sp)||SWIM.has(sp);
+ const pts=st.map((x,i)=>[i,x.r.spd||null,P.label(x.k)]);
+ V.innerHTML='<div class="head"><div><h2>'+esc(sportName(sp))+' performance</h2><div class="mute">per '+P.name+' · '+speedLabel(sp).toLowerCase()+' is total distance divided by total moving time</div></div></div>'
+ +'<div class="kpis"><div class="kpi"><small>Best '+P.name+' for '+speedLabel(sp).toLowerCase()+'</small><strong>'+(best?speedFmt(sp,best.r.spd):'–')+'</strong><em>'+(best?esc(P.label(best.k)):'')+'</em></div>'
+ +(()=>{const x=st.find(s=>s.k===sel)||st[st.length-1];if(!x)return '';const p=st[st.indexOf(x)-1];return '<div class="kpi"><small>'+speedLabel(sp)+' · '+esc(P.label(x.k))+'</small><strong>'+speedFmt(sp,x.r.spd)+'</strong><em>'+(p?speedFmt(sp,p.r.spd)+' in '+esc(P.label(p.k)):'&nbsp;')+'</em></div><div class="kpi"><small>Avg distance / activity</small><strong>'+km(x.avgD)+'</strong><em>'+(p?km(p.avgD)+' before':'&nbsp;')+'</em></div><div class="kpi"><small>Avg moving time / activity</small><strong>'+hm(x.avgT)+'</strong><em>'+(p?hm(p.avgT)+' before':'&nbsp;')+'</em></div><div class="kpi"><small>Relative effort per hour</small><strong>'+num(x.rePh)+'</strong><em>'+(p?num(p.rePh)+' before':'&nbsp;')+'</em></div>'})()
+ +'</div><div class="panel"><h3>'+speedLabel(sp)+' per '+P.name+(pace?' (higher is faster)':'')+'</h3><div class="chart" id="c3"></div></div>'
+ +'<div class="panel"><h3>Avg distance per activity</h3><div class="chart" id="c4"></div></div>'
+ +'<div class="panel"><h3>Details</h3><div class="scroll"><table><tr><th>'+P.name[0].toUpperCase()+P.name.slice(1)+'</th><th>Activities</th><th>'+speedLabel(sp)+'</th><th>Avg distance</th><th>Avg time</th><th>Effort / h</th><th>Fastest activity</th><th>Longest</th></tr>'
+ +st.slice().reverse().map(x=>'<tr'+(x.k===sel?' class="on"':'')+'><td>'+esc(P.label(x.k))+'</td><td>'+x.r.n+'</td><td'+(best&&x===best?' class="best"':'')+'>'+speedFmt(sp,x.r.spd)+'</td><td>'+km(x.avgD)+'</td><td>'+hm(x.avgT)+'</td><td>'+num(x.rePh)+'</td><td>'+(x.fast?speedFmt(sp,x.fast.d/x.fast.mv)+' · '+km(x.fast.d):'–')+'</td><td>'+(x.lg?km(x.lg.d):'–')+'</td></tr>').join('')+'</table></div><p class="note">“Fastest activity” counts only activities of at least '+km(minFast(sp))+'.</p></div>';
+ const tk=st.map((x,i)=>[i,P.short(x.k)]);
+ lines($('#c3'),[{name:'',c:'#ff5c8a',pts}],{xmin:0,xmax:Math.max(1,st.length-1),yfmt:v=>speedFmt(sp,v),ticks:tk,dots:true,aria:speedLabel(sp)});
+ lines($('#c4'),[{name:'',c:'#8fd3ff',pts:st.map((x,i)=>[i,x.avgD,P.label(x.k)])}],{xmin:0,xmax:Math.max(1,st.length-1),yfmt:v=>num(v/1000,1)+' km',ticks:tk,dots:true,ymin:0,aria:'Average distance'});
+}
+
+function bigPeriod(list,key,lab){const mp=new Map();for(const a of list){const k=key(a);mp.set(k,(mp.get(k)||0)+a.d)}let b=null;for(const[k,v]of mp)if(!b||v>b[1])b=[k,v];return b?{v:b[1],l:lab(b[0])}:null}
+function streaks(list){const ds=[...new Set(list.map(a=>a.D))].sort();let best=0,bs=null,run=0,prev=null,start=null;for(const d of ds){const t=Date.parse(d+'T00:00:00Z');if(prev!=null&&t-prev===864e5)run++;else{run=1;start=d}if(run>best){best=run;bs=[start,d]}prev=t}
+ const today=Date.UTC(TY,TM-1,TD);let cur=0;if(prev!=null&&today-prev<=864e5)cur=run;
+ const wks=[...new Set(list.map(a=>a.W))].sort();let wb=0,wr=0,pw=null,wbs=null,ws=null;for(const w of wks){if(pw&&G.week.next(pw)===w)wr++;else{wr=1;ws=w}if(wr>wb){wb=wr;wbs=[ws,w]}pw=w}
+ const ck=curKey&&G.week.of(TY,TM,TD);let wcur=0;if(pw&&(pw===ck||G.week.next(pw)===ck))wcur=wr;
+ return {best,bs,cur,wb,wbs,wcur}}
+function vRecords(V){
+ const list=F(),single=UI.sport!=='all';
+ if(!list.length){V.innerHTML='<div class="empty"><h2>No activities</h2></div>';return}
+ const mx=(f,flt)=>list.filter(flt||(()=>true)).reduce((b,a)=>!b||f(a)>f(b)?a:b,null);
+ const L=mx(a=>a.d),T=mx(a=>a.mv),E=mx(a=>a.e),R=mx(a=>a.re),C=mx(a=>a.cal),S=single?mx(a=>a.d/a.mv,a=>a.d>=minFast(UI.sport)&&a.mv>0):null;
+ const card=(lab,a,val)=>a?'<div><small>'+lab+'</small><strong>'+val+'</strong><span>'+link(a)+' · '+fmtDate(a.t)+'</span></div>':'';
+ const bd=bigPeriod(list,a=>a.D,fmtDate),bw=bigPeriod(list,a=>a.W,G.week.label),bm=bigPeriod(list,a=>a.M,G.month.label),by=bigPeriod(list,a=>a.Y,k=>k);
+ const sk=streaks(list);
+ const years=[...new Set(list.map(a=>a.Y))].sort().reverse();
+ const yrows=years.map(y=>{const arr=list.filter(a=>a.Y===y),r=agg(arr);const l=arr.reduce((b,a)=>!b||a.d>b.d?a:b,null),e=arr.reduce((b,a)=>!b||a.e>b.e?a:b,null);const f=single?arr.filter(a=>a.d>=minFast(UI.sport)&&a.mv>0).reduce((b,a)=>!b||a.d/a.mv>b.d/b.mv?a:b,null):null;const w=bigPeriod(arr,a=>a.W,k=>k);
+  return {y,r,l,e,f,w}});
+ const yb=k=>yrows.reduce((b,x)=>!b||k(x)>k(b)?x:b,null);
+ const bD=yb(x=>x.r.d),bL=yb(x=>x.l?x.l.d:0),bE=yb(x=>x.e?x.e.e:0),bF=single?yb(x=>x.f?x.f.d/x.f.mv:0):null,bW=yb(x=>x.w?x.w.v:0);
+ const beSp=['Run','Ride'];if(!beSp.includes(UI.be))UI.be='Run';
+ V.innerHTML='<div class="head"><div><h2>Records</h2><div class="mute">'+esc(sportTxt())+' · all time</div></div></div>'
+ +'<div class="panel"><h3>All-time bests (computed)</h3><div class="rec">'
+ +card('Longest distance',L,km(L.d))+card('Longest moving time',T,hm(T.mv))+card('Most elevation gain',E,elev(E.e))
+ +(S?card('Fastest '+speedLabel(UI.sport).toLowerCase().replace('avg ','')+' (≥ '+km(minFast(UI.sport))+')',S,speedFmt(UI.sport,S.d/S.mv)):'')
+ +(R&&R.re?card('Highest relative effort',R,num(R.re)):'')+(C&&C.cal?card('Most calories',C,num(C.cal)+' kcal'):'')
+ +(bd?'<div><small>Biggest day</small><strong>'+km(bd.v)+'</strong><span>'+esc(bd.l)+'</span></div>':'')
+ +(bw?'<div><small>Biggest week</small><strong>'+km(bw.v)+'</strong><span>'+esc(bw.l)+'</span></div>':'')
+ +(bm?'<div><small>Biggest month</small><strong>'+km(bm.v)+'</strong><span>'+esc(bm.l)+'</span></div>':'')
+ +(by?'<div><small>Biggest year</small><strong>'+km(by.v)+'</strong><span>'+esc(by.l)+'</span></div>':'')
+ +'<div><small>Longest daily streak</small><strong>'+sk.best+' days</strong><span>'+(sk.bs?fmtDate(sk.bs[0])+' – '+fmtDate(sk.bs[1]):'')+'</span></div>'
+ +'<div><small>Longest weekly streak</small><strong>'+sk.wb+' weeks</strong><span>'+(sk.wbs?'from '+esc(G.week.label(sk.wbs[0]).split(' · ')[1].split(' – ')[0]):'')+'</span></div>'
+ +'</div></div>'
+ +'<div class="panel"><h3>Records by year</h3><div class="scroll"><table><tr><th>Year</th><th>Distance</th><th>Longest activity</th><th>Most climbing</th>'+(single?'<th>Fastest (≥ '+km(minFast(UI.sport))+')</th>':'')+'<th>Biggest week</th><th>PRs</th><th>Achievements</th></tr>'
+ +yrows.map(x=>'<tr><td>'+x.y+'</td><td'+(x===bD?' class="best"':'')+'>'+km(x.r.d)+'</td><td'+(x===bL?' class="best"':'')+'>'+(x.l?km(x.l.d):'–')+'</td><td'+(x===bE?' class="best"':'')+'>'+(x.e?elev(x.e.e):'–')+'</td>'+(single?'<td'+(x===bF?' class="best"':'')+'>'+(x.f?speedFmt(UI.sport,x.f.d/x.f.mv):'–')+'</td>':'')+'<td'+(x===bW?' class="best"':'')+'>'+(x.w?km(x.w.v):'–')+'</td><td>'+x.r.p+'</td><td>'+x.r.a+'</td></tr>').join('')
+ +'</table></div><p class="note">Pink marks the best year in each column.</p></div>'
+ +'<div class="panel" id="bep"><div class="head" style="margin-bottom:10px"><div><h3 style="margin:0">Best efforts from Strava</h3><div class="mute" style="font-size:13px">Fastest times and top power, all time and per year. Strava tracks these for runs and rides only.</div></div><div class="nav"><div class="seg">'+beSp.map(s=>'<button type="button" data-be="'+s+'" class="'+(UI.be===s?'on':'')+'">'+s+'</button>').join('')+'</div><button type="button" class="btn" id="beLoad">'+(BE[UI.be]?'Refresh':'Load')+'</button></div></div><div id="beBody"></div></div>';
+ V.querySelectorAll('[data-be]').forEach(b=>b.onclick=()=>{UI.be=b.dataset.be;render()});
+ $('#beLoad').onclick=()=>loadBE(UI.be);
+ renderBE();
+ if(!BE[UI.be]&&mcpReady)loadBE(UI.be);
+}
+const BEN={Fastest400:'400 m',FastestHalfMile:'½ mile',Fastest1k:'1 km',Fastest1500:'1500 m',FastestMile:'1 mile',Fastest2k:'2 km',Fastest3k:'3 km',Fastest2Mile:'2 miles',Fastest5k:'5 km',Fastest5Mile:'5 miles',Fastest10k:'10 km',Fastest15k:'15 km',Fastest10Mile:'10 miles',Fastest20k:'20 km',FastestHalfMarathon:'Half marathon',Fastest30k:'30 km',Fastest40k:'40 km',FastestMarathon:'Marathon',Fastest50k:'50 km',BiggestClimb:'Biggest climb',MostElevationGain:'Most elevation gain',LongestActivity:'Longest activity'};
+const beName=t=>BEN[t]||(t.startsWith('GreatestPower')?'Best power '+t.slice(13):t.replace(/([a-z])([A-Z0-9])/g,'$1 $2'));
+const beVal=e=>e.unit==='seconds'?hms(e.value):e.unit==='watts'?num(e.value)+' W':e.unit==='meters'?(e.best_effort_type==='LongestActivity'?km(e.value):elev(e.value)):num(e.value,1)+' '+esc(e.unit);
+const beCmp=e=>e.unit==='seconds'?-e.value:e.value;
+function renderBE(){const host=$('#beBody');if(!host)return;const d=BE[UI.be];
+ if(beBusy===UI.be){host.innerHTML='<p class="note">Loading best efforts from Strava… '+esc(beMsg)+'</p>';return}
+ if(!d){host.innerHTML='<p class="note">'+(mcpReady?'Not loaded yet.':'Needs the Strava connector.')+'</p>';return}
+ const types=[...new Set([...(d.all||[]).map(e=>e.best_effort_type),...Object.values(d.years||{}).flat().map(e=>e.best_effort_type)])];
+ const yrs=Object.keys(d.years||{}).sort().reverse();
+ if(!types.length){host.innerHTML='<p class="note">Strava returned no best efforts for '+esc(UI.be)+'.</p>';return}
+ const cell=e=>e?beVal(e):'–';
+ host.innerHTML='<div class="scroll"><table><tr><th>Effort</th><th>All time</th>'+yrs.map(y=>'<th>'+esc(y)+'</th>').join('')+'</tr>'+types.map(t=>{const at=(d.all||[]).find(e=>e.best_effort_type===t);
+  return '<tr><td>'+esc(beName(t))+'</td><td class="best">'+(at?(at.activity_id?'<a href="https://www.strava.com/activities/'+encodeURIComponent(at.activity_id)+'" target="_blank" rel="noopener">'+cell(at)+'</a>':cell(at))+' <span class="mute" style="font-weight:400">'+(at.date?fmtDate(at.date):'')+'</span>':'–')+'</td>'
+  +yrs.map(y=>{const e=(d.years[y]||[]).find(x=>x.best_effort_type===t);return '<td'+(e&&at&&e.value===at.value?' class="best"':'')+'>'+cell(e)+'</td>'}).join('')+'</tr>'}).join('')+'</table></div><p class="note">Loaded '+new Date(d.at).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})+'. Pink in a year column marks the year the all-time best was set.'+(d.failed?' '+d.failed+' lookups failed; try Refresh.':'')+'</p>'}
+let beBusy=null,beMsg='';
+async function loadBE(sp){if(beBusy)return;const mcp=await MCP;if(!mcp){lastErr='Best efforts need the Strava connector.';render();return}
+ beBusy=sp;beMsg='';renderBE();
+ const fam=sp==='Run'?['Run']:['Ride'];const years=[...new Set(ACTS.filter(a=>a.s===sp).map(a=>a.y))].sort((a,b)=>b-a);
+ const out={at:Date.now(),all:[],years:{},failed:0};
+ try{const p=pl(await mcp.callTool('Strava','get_athlete_best_efforts',{sports:fam}));out.all=(p.efforts||[]).filter(e=>e.sport===sp);out.failed+=(p.failed_lookups||[]).length;
+  let i=0;const worker=async()=>{while(i<years.length){const y=years[i++];beMsg=(years.length-i)+' years to go';renderBE();
+   try{const q=pl(await mcp.callTool('Strava','get_athlete_best_efforts',{sports:fam,years:[y]}));out.years[y]=(q.efforts||[]).filter(e=>e.sport===sp);out.failed+=(q.failed_lookups||[]).length}catch(e){out.failed++}}};
+  await Promise.all([worker(),worker(),worker()]);
+  BE[sp]=out;LS.set('sc.be',BE)}catch(e){lastErr='Could not load best efforts: '+(e&&e.message||e)}
+ beBusy=null;if(UI.view==='records')render()}
+
+function vAch(V){
+ const P=g(),keys=allKeys(),list=F(),grp=group(list,P),sel=selKey(keys);
+ const winK=keys.slice(-P.win);
+ const c=agg(grp.get(sel)),pv=agg(grp.get(P.prev(sel)));
+ const sk=streaks(list);
+ const topA=(grp.get(sel)||[]).filter(a=>a.a||a.p).sort((a,b)=>b.a-a.a||b.p-a.p).slice(0,8);
+ const topAll=list.filter(a=>a.a).sort((a,b)=>b.a-a.a).slice(0,8);
+ // milestones
+ const DM=[100,250,500,1000,2000,2500,5000,7500,10000,15000,20000,25000,30000,40000,50000,75000,100000],CM=[10,25,50,100,250,500,750,1000,1500,2000,2500,3000,4000,5000,7500,10000];
+ let cum=0,cnt=0;const dHit={},cHit={};for(const a of list){cum+=a.d/1000;cnt++;for(const t of DM)if(!dHit[t]&&cum>=t)dHit[t]=a.t;for(const t of CM)if(!cHit[t]&&cnt>=t)cHit[t]=a.t}
+ const msHtml=(arr,hit,total,fmt)=>{const nx=arr.find(t=>!hit[t]);return '<div class="ms">'+arr.filter(t=>hit[t]).map(t=>'<span class="done" title="'+esc(fmtDate(hit[t]))+'">'+fmt(t)+' · '+fmtDate(hit[t])+'</span>').join('')+(nx?'<span class="next">Next: '+fmt(nx)+' · '+fmt(nx-total).replace(/^/,'')+' to go</span>':'')+'</div>'};
+ const firsts=[...new Map(ACTS.map(a=>[a.s,a])).keys()].map(s=>ACTS.find(a=>a.s===s)).sort((a,b)=>a.t<b.t?-1:1);
+ V.innerHTML=headNav(keys,sel,'Achievements',esc(P.label(sel))+' · '+esc(sportTxt()))
+ +'<div class="kpis"><div class="kpi"><small>Achievements</small><strong>'+c.a+'</strong>'+delta(c.a,pv.a,P.label(P.prev(sel)))+'</div><div class="kpi"><small>Personal records</small><strong>'+c.p+'</strong>'+delta(c.p,pv.p,P.label(P.prev(sel)))+'</div><div class="kpi"><small>Kudos</small><strong>'+c.k+'</strong>'+delta(c.k,pv.k,P.label(P.prev(sel)))+'</div><div class="kpi"><small>Current daily streak</small><strong>'+sk.cur+' days</strong><em>longest '+sk.best+'</em></div><div class="kpi"><small>Current weekly streak</small><strong>'+sk.wcur+' weeks</strong><em>longest '+sk.wb+'</em></div></div>'
+ +'<div class="panel"><h3>Achievements per '+P.name+' <span class="mute" style="font-weight:400">· blue all achievements, gold personal records</span></h3><div class="chart" id="c5"></div></div>'
+ +'<div class="grid2"><div class="panel"><h3>Top activities · '+esc(P.label(sel))+'</h3>'+(topA.length?'<table><tr><th>Activity</th><th>Date</th><th>Achievements</th><th>PRs</th></tr>'+topA.map(a=>'<tr><td>'+link(a)+'</td><td>'+fmtDate(a.t)+'</td><td>'+a.a+'</td><td>'+a.p+'</td></tr>').join('')+'</table>':'<p class="note">No achievements in this '+P.name+'.</p>')+'</div>'
+ +'<div class="panel"><h3>Most decorated, all time</h3>'+(topAll.length?'<table><tr><th>Activity</th><th>Date</th><th>Achievements</th><th>PRs</th></tr>'+topAll.map(a=>'<tr><td>'+link(a)+'</td><td>'+fmtDate(a.t)+'</td><td>'+a.a+'</td><td>'+a.p+'</td></tr>').join('')+'</table>':'<p class="note">None yet.</p>')+'</div></div>'
+ +'<div class="panel" style="margin-top:18px"><h3>Distance milestones (computed)</h3>'+msHtml(DM,dHit,cum,v=>num(v)+' km')+'<h3 style="margin-top:16px">Activity count milestones</h3>'+msHtml(CM,cHit,cnt,v=>num(v)+(v===1?' activity':' activities'))+'</div>'
+ +'<div class="panel"><h3>Firsts</h3><div class="ms">'+firsts.map(a=>'<span>'+esc(sportName(a.s))+' · '+fmtDate(a.t)+'</span>').join('')+'</div></div>';
+ bindNav(keys);
+ bars($('#c5'),winK.map(k=>{const r=agg(grp.get(k));return {k,l:P.short(k),v:r.a,v2:r.p,title:P.label(k)+': '+r.a+' achievements, '+r.p+' PRs'}}),{sel,tick:v=>num(v),aria:'Achievements',pick:k=>{UI.sel=k;render()}});
+}
+
+const VIEWS=[['overview','Overview',vOverview],['compare','Compare',vCompare],['performance','Performance',vPerf],['records','Records',vRecords],['achievements','Achievements',vAch]];
+
+/* ---------- shell ---------- */
+$('#metric').innerHTML=Object.entries(M).map(([k,v])=>'<option value="'+k+'">'+v.l+'</option>').join('');
+$('#metric').onchange=e=>{UI.metric=e.target.value;render()};
+document.querySelectorAll('#gran button').forEach(b=>b.onclick=()=>{if(UI.g===b.dataset.g)return;UI.g=b.dataset.g;UI.sel=null;UI.a=UI.b=null;UI.cum=null;render()});
+$('#tabs').innerHTML=VIEWS.map(v=>'<button type="button" data-v="'+v[0]+'">'+v[1]+'</button>').join('');
+$('#tabs').onclick=e=>{const b=e.target.closest('[data-v]');if(b){UI.view=b.dataset.v;render()}};
+function render(){
+ charts=[];saveUI();
+ document.querySelectorAll('#gran button').forEach(b=>b.classList.toggle('on',b.dataset.g===UI.g));
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===UI.view));
+ $('#metric').value=UI.metric;
+ const cnt=new Map();ACTS.forEach(a=>cnt.set(a.s,(cnt.get(a.s)||0)+1));
+ if(UI.sport!=='all'&&!cnt.has(UI.sport))UI.sport='all';
+ $('#sports').innerHTML='<button type="button" class="chip'+(UI.sport==='all'?' on':'')+'" data-s="all">All sports <b>'+num(ACTS.length)+'</b></button>'+[...cnt].sort((a,b)=>b[1]-a[1]).map(([s,n])=>'<button type="button" class="chip'+(UI.sport===s?' on':'')+'" data-s="'+esc(s)+'">'+esc(sportName(s))+' <b>'+num(n)+'</b></button>').join('');
+ $('#sports').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{UI.sport=b.dataset.s;render()});
+ const V=$('#view');
+ if(!ACTS.length){V.innerHTML='<div class="empty"><h2>'+(syncing?'Loading your activities':'No activities yet')+'</h2><p>'+(syncing?esc(progTxt||'Fetching from Strava…'):mcpReady===false?'This app reads your activities through Claude’s Strava connector. Open it in Claude with Strava connected, then press Sync.':'Press Sync to load your activities from Strava.')+'</p>'+(lastErr?'<p class="dn">'+esc(lastErr)+'</p>':'')+'</div>';return}
+ const view=VIEWS.find(v=>v[0]===UI.view)||VIEWS[0];
+ try{view[2](V)}catch(e){console.error(e);V.innerHTML='<div class="err">Something went wrong drawing this view: '+esc(e.message)+'</div>'}
+ if(lastErr)V.insertAdjacentHTML('afterbegin','<div class="err">'+esc(lastErr)+'</div>');
+ lastW=V.clientWidth;
+}
+
+/* ---------- sync ---------- */
+const MCP=(window.claude&&claude.use?claude.use('mcp'):Promise.resolve(null)).catch(()=>null);
+let mcpReady=null,syncing=false,progTxt='';
+function pl(r){let p=r&&('payload'in r)?r.payload:r;if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){}}return p||{}}
+function status(){const s=$('#status');if(syncing){s.textContent=progTxt||'Syncing…';return}
+ if(META.synced){const m=Math.round((Date.now()-META.synced)/60000);s.textContent=num(ACTS.length)+' activities · synced '+(m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(META.synced).toLocaleDateString('en-GB'))+(META.noCache?' · not cached':'')}
+ else s.textContent=mcpReady===false?'Strava connector not available here':'Not synced yet'}
+function setBusy(b){syncing=b;$('#syncBtn').disabled=b;$('#fullBtn').disabled=b;status()}
+const compact=a=>{const S=a.summary||{};return {id:String(a.id),n:a.name||'',s:a.sport_type||'Workout',t:a.start_local||'',d:+S.distance||0,mv:+S.moving_time||0,el:+S.elapsed_time||0,e:+S.elevation_gain||0,re:+S.relative_effort||0,cal:+S.total_calories||0,a:+S.achievement_count||0,p:+S.pr_count||0,k:+S.kudos_count||0}};
+async function sync(full){
+ if(syncing)return;const mcp=await MCP;if(!mcp){mcpReady=false;status();render();return}
+ lastErr='';setBusy(true);
+ try{
+  if(!META.athlete){const p=pl(await mcp.callTool('Strava','get_athlete_profile',{}));if(p&&p.first_name)META.athlete={name:(p.first_name+' '+(p.last_name||'')).trim(),city:p.location&&p.location.city||''}}
+  showWho();
+  const incremental=!full&&ACTS.length>0;
+  const map=new Map(incremental?ACTS.map(a=>[a.id,a]):[]);
+  let since=null;if(incremental){const d=new Date(Date.parse(ACTS[ACTS.length-1].t.slice(0,10)+'T00:00:00Z')-2*864e5);since=d.toISOString().slice(0,10)+'T00:00:00'}
+  let after=null,n=0,guard=0;
+  do{const inp={first:100,ordering:'StartDateLocalDesc'};if(after)inp.after=after;if(since)inp.range_start=since;
+   const p=pl(await mcp.callTool('Strava','list_activities',inp));
+   for(const a of p.activities||[]){const c=compact(a);if(c.t){map.set(c.id,c);n++}}
+   progTxt=(incremental?'Checking new activities… ':'Loading activities… ')+num(n);status();
+   $('#prog i').style.width=incremental?'60%':Math.min(95,10+guard*3)+'%';
+   if(!incremental&&!ACTS.length&&UI.view)render();
+   after=p.has_next_page?p.end_cursor:null}while(after&&++guard<400);
+  ACTS=[...map.values()].sort((a,b)=>a.t<b.t?-1:a.t>b.t?1:0);prep();
+  META.synced=Date.now();
+  META.noCache=!LS.set('sc.acts',ACTS.map(a=>({id:a.id,n:a.n,s:a.s,t:a.t,d:a.d,mv:a.mv,el:a.el,e:a.e,re:a.re,cal:a.cal,a:a.a,p:a.p,k:a.k})));
+  LS.set('sc.meta',META);
+ }catch(e){console.error(e);lastErr='Sync stopped: '+(e&&e.message||String(e))+(e&&e.retryable?' (temporary, try again)':'')}
+ progTxt='';$('#prog i').style.width='100%';setTimeout(()=>{$('#prog i').style.width='0'},500);
+ setBusy(false);render()}
+function showWho(){if(META.athlete)$('#who').textContent=META.athlete.name+(META.athlete.city?' · '+META.athlete.city:'')}
+$('#syncBtn').onclick=()=>sync(false);
+$('#fullBtn').onclick=()=>sync(true);
+showWho();render();status();setInterval(status,60000);
+MCP.then(m=>{mcpReady=!!m;status();if(m){sync(false)}else render()});
+
+/* ---------- desktop app ---------- */
+function drawIcon(){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#0a2540';x.beginPath();x.roundRect(8,8,240,240,54);x.fill();
+ const b=[[52,140,70],[96,104,106],[140,68,142],[184,120,90]];b.forEach(([bx,by,h],i)=>{x.fillStyle=i===2?'#ff5c8a':'#8fd3ff';x.beginPath();x.roundRect(bx,by,30,h+(210-by-h),8);x.fill()});return c.toDataURL('image/png')}
+(window.claude&&claude.use?claude.use('desktop'):Promise.resolve(null)).then(async d=>{
+ if(!d)return;
+ if(d.window){document.body.classList.add('app');
+  d.app.dock.setIcon(drawIcon()).catch(console.error);
+  d.window.setOptions({titleBarStyle:'hiddenInset',dragHeight:64,width:1280,height:860,minWidth:760,minHeight:560,backgroundColor:'#0a2540'}).catch(console.error);
+  d.Menu.setApplicationMenu([{role:'editMenu'},{label:'Data',submenu:[{label:'Sync now',accelerator:'CmdOrCtrl+Shift+S',click:()=>sync(false)},{label:'Full resync',click:()=>sync(true)}]},{label:'View',submenu:VIEWS.map((v,i)=>({label:v[1],accelerator:'CmdOrCtrl+'+(i+1),click:()=>{UI.view=v[0];render()}})).concat([{type:'separator'},...Object.keys(G).map(k=>({label:'By '+k,click:()=>{UI.g=k;UI.sel=null;UI.a=UI.b=null;UI.cum=null;render()}}))])}]).catch(console.error);
+  return}
+ const btn=$('#installBtn');
+ const offer=st=>{if(st==='opened'||st==='cancelled')return;const open=st==='installed'&&d.install.open;if(open||st==='available'){btn.hidden=false;btn.textContent=open?'Open Mac app':'Install as Mac app';btn.onclick=()=>d.install[open?'open':'request']().then(offer,console.error)}else btn.hidden=true};
+ try{offer(await d.install.state())}catch(e){}
+});
+}
+</script>
+</body>
+</html>
