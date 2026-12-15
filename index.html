@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Training Compare</title>
-<meta name="claude:search" content="A desktop-style training log app that loads your Strava activities and compares them by year, month or week and by sport. It shows totals and changes, cumulative progress lines, pace and speed trends, personal records and best efforts, achievements, streaks and milestones. Deep blue app window with sky-blue bars and pink highlights, similar to a Strava training calendar or a Garmin Connect reports page.">
+<meta name="claude:search" content="A desktop-style training log app that loads your Strava activities and compares them by year, month or week and by sport. It shows totals and changes, cumulative progress lines, pace and speed trends, personal records and best efforts, achievements, streaks, milestones, and the places you trained with your GPS tracks drawn on a dark map. Deep blue app window with sky-blue bars and pink highlights, similar to a Strava training calendar or a Garmin Connect reports page.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&display=swap">
@@ -133,9 +133,24 @@ tr.click:hover td{background:var(--bg3)}
 .ms span.next{border-style:dashed;border-color:var(--pink)}
 .err{background:#3a1430;border:1px solid var(--pink);border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:14px}
 footer{padding:0 clamp(16px,3vw,32px) 30px;font-size:13px;color:var(--mute);max-width:900px}
+.pgrid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px;margin-bottom:18px}
+@media(max-width:900px){.pgrid{grid-template-columns:minmax(0,1fr)}}
+.pgrid>.panel{margin-bottom:0}
+.map{position:relative;border-radius:10px;overflow:hidden;background:#071c33}
+.map canvas{display:block}
+.map .cap{position:absolute;left:10px;bottom:8px;font-size:12px;color:var(--mute);background:rgba(7,28,51,.8);padding:2px 8px;border-radius:6px}
+.plist{max-height:460px;overflow:auto;margin:0 -8px}
+.plist button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px;min-height:44px}
+.plist button:hover{background:var(--bg3)}
+.plist button.on{background:var(--bg3);box-shadow:inset 3px 0 0 var(--pink)}
+.plist b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist span{font-size:13px;color:var(--mute)}
+.mini{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:none;font-size:13px}
+.mini.on{background:var(--pink);border-color:var(--pink)}
+.pt td:nth-child(2),.pt th:nth-child(2){text-align:left}
 </style>
 <main id="view"><div class="empty"><h2>Loading your training</h2><p>Connecting to Strava…</p></div></main>
-<footer>Activity data comes live from your Strava account through Claude's Strava connector and is kept on this device so it opens fast. Totals, averages, streaks, milestones and the records marked “computed” are worked out here from your activity list. Best efforts come straight from Strava.</footer>
+<footer>Activity data comes live from your Strava account through Claude's Strava connector and is kept on this device so it opens fast. Totals, averages, streaks, milestones and the records marked “computed” are worked out here from your activity list. Best efforts, places and GPS tracks come straight from Strava; every activity name links to its page on Strava with the full track.</footer>
 
 <script>
 {
@@ -149,7 +164,18 @@ const DOW=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 let ACTS=LS.get('sc.acts',[]);
 let META=LS.get('sc.meta',{});
 let BE=LS.get('sc.be',{});
-const UI=Object.assign({g:'month',sport:'all',metric:'d',view:'overview',sel:null,a:null,b:null,cum:null,be:'Run'},LS.get('sc.ui',{}));
+const UI=Object.assign({g:'month',sport:'all',metric:'d',view:'overview',sel:null,a:null,b:null,cum:null,be:'Run',pl:'town',ps:'all',place:'*',hl:null},LS.get('sc.ui',{}));
+const DATA_V=2;
+
+/* ---------- GPS tracks (kept in IndexedDB: too big for localStorage) ---------- */
+const POLY=new Map(),DEC=new Map();
+const IDB=(()=>{let p=null;const open=()=>p||(p=new Promise(res=>{try{const r=indexedDB.open('sc',1);r.onupgradeneeded=()=>r.result.createObjectStore('poly');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}));
+ return {
+  async putMany(obj){const db=await open();if(!db)return false;return new Promise(res=>{try{const tx=db.transaction('poly','readwrite'),st=tx.objectStore('poly');for(const k in obj)st.put(obj[k],k);tx.oncomplete=()=>res(true);tx.onerror=()=>res(false)}catch(e){res(false)}})},
+  async getMany(ids){const db=await open(),out={};if(!db||!ids.length)return out;return new Promise(res=>{try{const tx=db.transaction('poly'),st=tx.objectStore('poly');ids.forEach(id=>{const r=st.get(id);r.onsuccess=()=>{if(r.result)out[id]=r.result}});tx.oncomplete=()=>res(out);tx.onerror=()=>res(out)}catch(e){res(out)}})}
+ }})();
+function decode(s){let i=0,la=0,lo=0;const out=[];while(i<s.length){let b,sh=0,r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32&&i<s.length);la+=r&1?~(r>>1):r>>1;sh=0;r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32&&i<s.length);lo+=r&1?~(r>>1):r>>1;out.push([la/1e5,lo/1e5])}return out}
+const pts=id=>{if(DEC.has(id))return DEC.get(id);const s=POLY.get(id);const p=s?decode(s):null;DEC.set(id,p);return p};
 const saveUI=()=>LS.set('sc.ui',UI);
 let lastErr='';
 
@@ -439,7 +465,88 @@ function vAch(V){
  bars($('#c5'),winK.map(k=>{const r=agg(grp.get(k));return {k,l:P.short(k),v:r.a,v2:r.p,title:P.label(k)+': '+r.a+' achievements, '+r.p+' PRs'}}),{sel,tick:v=>num(v),aria:'Achievements',pick:k=>{UI.sel=k;render()}});
 }
 
-const VIEWS=[['overview','Overview',vOverview],['compare','Compare',vCompare],['performance','Performance',vPerf],['records','Records',vRecords],['achievements','Achievements',vAch]];
+/* ---------- places ---------- */
+const NOLOC='Indoor, virtual or no GPS';let placeLimit=50;
+/* Strava writes "town, country" in most places but "town, state" in the US, Canada, Australia and the UK */
+const REGION_COUNTRY=(()=>{const m={};
+ 'Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,District of Columbia,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming,Puerto Rico'.split(',').forEach(s=>m[s]='United States');
+ 'Alberta,British Columbia,Manitoba,New Brunswick,Newfoundland and Labrador,Nova Scotia,Ontario,Prince Edward Island,Quebec,Québec,Saskatchewan,Yukon,Northwest Territories,Nunavut'.split(',').forEach(s=>m[s]='Canada');
+ 'New South Wales,Victoria,Queensland,Western Australia,South Australia,Tasmania,Australian Capital Territory,Northern Territory'.split(',').forEach(s=>m[s]='Australia');
+ 'England,Scotland,Wales,Northern Ireland'.split(',').forEach(s=>m[s]='United Kingdom');
+ m['USA']=m['United States of America']=m['US']='United States';return m})();
+const isVirtual=a=>/^Virtual/.test(a.s);
+function countryOf(loc){const p=loc.split(',');const last=p[p.length-1].trim();return REGION_COUNTRY[last]||last}
+function placeOf(a){if(!a.loc||isVirtual(a))return '';if(UI.pl==='country')return countryOf(a.loc);return a.loc}
+async function drawMap(host,acts,mode){
+ const W=host.clientWidth||600,H=Math.round(Math.max(280,Math.min(500,W*.62)));
+ let c=host.querySelector('canvas');if(!c){c=document.createElement('canvas');host.prepend(c)}
+ const cap=host.querySelector('.cap');
+ if(mode==='tracks'){const need=acts.filter(a=>!POLY.has(a.id)).map(a=>a.id);if(need.length){const got=await IDB.getMany(need);need.forEach(id=>POLY.set(id,got[id]||''))}}
+ const dpr=window.devicePixelRatio||1;c.width=W*dpr;c.height=H*dpr;c.style.width=W+'px';c.style.height=H+'px';
+ const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,H);
+ const merc=la=>Math.log(Math.tan(Math.PI/4+la*Math.PI/360))*180/Math.PI;
+ let items;
+ if(mode==='tracks')items=acts.filter(a=>!isVirtual(a)).map(a=>({a,p:pts(a.id)})).filter(t=>t.p&&t.p.length>1);
+ else items=acts.filter(a=>a.la!=null&&!isVirtual(a)).map(a=>({a,p:[[a.la,a.lo]]}));
+ if(!items.length){cap.textContent=mode==='tracks'?'No GPS tracks here (indoor or virtual activities, or tracks not synced yet).':'No start points yet. Press Full resync to load them.';return}
+ let fit=items,away=[];
+ if(mode==='dots'&&items.length>4){const la=items.map(t=>t.p[0][0]).sort((a,b)=>a-b),lo=items.map(t=>t.p[0][1]).sort((a,b)=>a-b);const cla=la[la.length>>1],clo=lo[lo.length>>1];
+  const near=items.filter(t=>Math.hypot(t.p[0][0]-cla,(t.p[0][1]-clo)*Math.cos(cla*Math.PI/180))*111<150);
+  if(near.length>=items.length*.6&&near.length<items.length){fit=near;away=[...new Set(items.filter(t=>!near.includes(t)).map(t=>(placeOf(t.a)||'').split(',')[0]).filter(Boolean))]}}
+ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const t of fit)for(const q of t.p){const X=q[1],Y=merc(q[0]);if(X<x0)x0=X;if(X>x1)x1=X;if(Y<y0)y0=Y;if(Y>y1)y1=Y}
+ const pad=26,sw=Math.max(x1-x0,1e-3),sh=Math.max(y1-y0,1e-3),s=Math.min((W-2*pad)/sw,(H-2*pad)/sh);
+ const ox=(W-sw*s)/2,oy=(H-sh*s)/2,P=q=>[ox+(q[1]-x0)*s,H-(oy+(merc(q[0])-y0)*s)];
+ x.strokeStyle='rgba(143,211,255,.07)';x.lineWidth=1;for(let i=1;i<6;i++){x.beginPath();x.moveTo(W*i/6,0);x.lineTo(W*i/6,H);x.stroke();x.beginPath();x.moveTo(0,H*i/6);x.lineTo(W,H*i/6);x.stroke()}
+ if(mode==='tracks'){
+  x.lineJoin=x.lineCap='round';const al=Math.max(.18,Math.min(.8,6/Math.sqrt(items.length)));
+  for(const t of items){if(t.a.id===UI.hl)continue;x.strokeStyle='rgba(143,211,255,'+al+')';x.lineWidth=1.6;x.beginPath();t.p.forEach((q,i)=>{const[px,py]=P(q);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}
+  const h=items.find(t=>t.a.id===UI.hl);
+  if(h){x.strokeStyle='#ff5c8a';x.lineWidth=3.5;x.beginPath();h.p.forEach((q,i)=>{const[px,py]=P(q);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();const[sx,sy]=P(h.p[0]);x.fillStyle='#fff';x.beginPath();x.arc(sx,sy,5,0,7);x.fill()}
+ }else{
+  const grp=new Map();for(const t of items){const k=placeOf(t.a)||NOLOC;const g2=grp.get(k)||{n:0,x:0,y:0};const[px,py]=P(t.p[0]);g2.n++;g2.x+=px;g2.y+=py;grp.set(k,g2);x.fillStyle='rgba(143,211,255,.35)';x.beginPath();x.arc(px,py,3,0,7);x.fill()}
+  const top=[...grp].sort((a,b)=>b[1].n-a[1].n).slice(0,8);x.font='600 12px "Hanken Grotesk",sans-serif';
+  for(const[k,v]of top){const cx=v.x/v.n,cy=v.y/v.n;x.fillStyle='#ff5c8a';x.beginPath();x.arc(cx,cy,Math.min(16,4+Math.sqrt(v.n)),0,7);x.fill();x.fillStyle='#fff';x.fillText(k.split(',')[0]+' · '+v.n,cx+12,cy-8)}
+ }
+ const midLa=(()=>{const m=(y0+y1)/2;return (2*Math.atan(Math.exp(m*Math.PI/180))-Math.PI/2)*180/Math.PI})();
+ const kmAcross=sw*111.32*Math.cos(midLa*Math.PI/180)*(W/(sw*s));
+ cap.textContent=(mode==='tracks'?items.length+' GPS tracks':fit.length+' start points')+' · about '+num(kmAcross,kmAcross<10?1:0)+' km across'+(h0(items)?' · pink: selected activity':'')+(away.length?' · outside this view: '+away.slice(0,4).join(', ')+(away.length>4?' and '+(away.length-4)+' more':''):'');
+}
+const h0=items=>UI.hl&&items.some(t=>t.a.id===UI.hl);
+function vPlaces(V){
+ const P=g(),keys=allKeys(),sel=selKey(keys);
+ const stale=ACTS.some(a=>a.loc===undefined);
+ const allF=F();let list=UI.ps==='period'?allF.filter(a=>P.key(a)===sel):allF;
+ const first=new Map();for(const a of allF){const k=placeOf(a);if(!first.has(k))first.set(k,a.t)}
+ const mp=new Map();for(const a of list){const k=placeOf(a);let r=mp.get(k);if(!r)mp.set(k,r={k,acts:[]});r.acts.push(a)}
+ const places=[...mp.values()].map(r=>Object.assign(r,agg(r.acts),{k:r.k,last:r.acts[r.acts.length-1].t})).sort((a,b)=>(a.k===''?1:0)-(b.k===''?1:0)||b.n-a.n);
+ if(UI.place!=='*'&&!mp.has(UI.place))UI.place='*';
+ const real=places.filter(p=>p.k);
+ const countries=new Set(list.filter(a=>a.loc&&!isVirtual(a)).map(a=>countryOf(a.loc)));
+ const newP=UI.ps==='period'?real.filter(p=>P.key({Y:first.get(p.k).slice(0,4),M:first.get(p.k).slice(0,7),W:G.week.of(+first.get(p.k).slice(0,4),+first.get(p.k).slice(5,7),+first.get(p.k).slice(8,10))})===sel):[];
+ const selActs=UI.place==='*'?list:mp.get(UI.place).acts;
+ const mode=UI.place==='*'?'dots':'tracks';
+ const rows=selActs.slice().reverse().slice(0,placeLimit);
+ const scopeTxt=UI.ps==='period'?P.label(sel):'all time';
+ V.innerHTML=(stale?'<div class="err">'+(syncing?'Loading places and GPS tracks for all your activities…':'Places need one full reload of your activities. Press Full resync.')+'</div>':'')+'<div class="head"><div><h2>Places</h2><div class="mute">'+esc(sportTxt())+' · '+esc(scopeTxt)+'</div></div><div class="nav" style="flex-wrap:wrap"><div class="seg"><button type="button" data-pl="town" class="'+(UI.pl==='town'?'on':'')+'">Town</button><button type="button" data-pl="country" class="'+(UI.pl==='country'?'on':'')+'">Country</button></div><div class="seg"><button type="button" data-ps="all" class="'+(UI.ps==='all'?'on':'')+'">All time</button><button type="button" data-ps="period" class="'+(UI.ps==='period'?'on':'')+'">One '+P.name+'</button></div>'+(UI.ps==='period'?'<button type="button" data-nav="-1" aria-label="Previous period">‹</button><select id="pickSel" aria-label="Period">'+opt(keys,sel)+'</select><button type="button" data-nav="1" aria-label="Next period">›</button>':'')+'</div></div>'
+ +'<div class="kpis"><div class="kpi"><small>'+(UI.pl==='town'?'Places':'Countries')+'</small><strong>'+real.length+'</strong><em>'+(UI.pl==='town'?countries.size+' '+(countries.size===1?'country':'countries'):'&nbsp;')+'</em></div><div class="kpi"><small>Most visited</small><strong style="font-size:22px">'+esc(real[0]?real[0].k.split(',')[0]:'–')+'</strong><em>'+(real[0]?real[0].n+' activities':'')+'</em></div>'
+ +(UI.ps==='period'?'<div class="kpi"><small>New '+(UI.pl==='town'?'places':'countries')+'</small><strong>'+newP.length+'</strong><em>'+esc(newP.slice(0,3).map(p=>p.k.split(',')[0]).join(', ')||'none')+'</em></div>':'<div class="kpi"><small>Farthest from most visited</small><strong style="font-size:22px">'+esc(farthest(real)||'–')+'</strong><em>&nbsp;</em></div>')
+ +'<div class="kpi"><small>With GPS location</small><strong>'+num(list.filter(a=>a.loc&&!isVirtual(a)).length)+'</strong><em>of '+num(list.length)+' activities</em></div></div>'
+ +'<div class="pgrid"><div class="panel"><h3>'+esc(UI.place==='*'?'Where you trained':(UI.place||NOLOC))+'</h3><div class="map" id="map"><span class="cap"></span></div><p class="note">'+(mode==='dots'?'Each dot is where an activity started. Pick a place to see its tracks.':'Tracks are Strava’s simplified routes. Open an activity on Strava for the full track and map.')+'</p></div>'
+ +'<div class="panel"><h3>'+(UI.pl==='town'?'Places':'Countries')+'</h3><div class="plist"><button type="button" data-p="*" class="'+(UI.place==='*'?'on':'')+'"><b>All '+(UI.pl==='town'?'places':'countries')+'</b><span>'+list.length+'</span></button>'
+ +places.map(p=>'<button type="button" data-p="'+esc(p.k)+'" class="'+(UI.place===p.k?'on':'')+'"><b>'+esc(p.k||NOLOC)+'</b><span>'+p.n+'</span><span>'+km(p.d)+' · '+hm(p.mv)+'</span><span>last '+fmtDate(p.last)+'</span></button>').join('')+'</div></div></div>'
+ +'<div class="panel"><h3>Activities · '+esc(UI.place==='*'?'all '+(UI.pl==='town'?'places':'countries'):(UI.place||NOLOC))+' <span class="mute" style="font-weight:400">· '+selActs.length+' activities, newest first</span></h3><div class="scroll"><table class="pt"><tr><th>Date</th><th>Activity</th><th>Sport</th><th>Place</th><th>Distance</th><th>Time</th><th>Elevation</th><th></th></tr>'
+ +rows.map(a=>'<tr'+(a.id===UI.hl?' class="on"':'')+'><td>'+fmtDate(a.t)+'</td><td>'+esc(a.n)+'</td><td>'+esc(sportName(a.s))+'</td><td>'+esc(isVirtual(a)?(a.loc?'Virtual · '+a.loc:'Virtual'):(a.loc||'–'))+'</td><td>'+km(a.d)+'</td><td>'+hm(a.mv)+'</td><td>'+elev(a.e)+'</td><td>'+(a.loc&&!isVirtual(a)?'<button type="button" class="mini'+(a.id===UI.hl?' on':'')+'" data-hl="'+esc(a.id)+'">Show track</button> ':'')+'<a href="https://www.strava.com/activities/'+encodeURIComponent(a.id)+'" target="_blank" rel="noopener">Open in Strava ↗</a></td></tr>').join('')+'</table></div>'+(selActs.length>rows.length?'<p style="text-align:center;margin:14px 0 0"><button type="button" class="btn" id="more">Show '+Math.min(50,selActs.length-rows.length)+' more</button></p>':'')+'</div>';
+ const more=$('#more');if(more)more.onclick=()=>{placeLimit+=50;const y=scrollY;render();scrollTo(0,y)};
+ V.querySelectorAll('[data-pl]').forEach(b=>b.onclick=()=>{UI.pl=b.dataset.pl;UI.place='*';UI.hl=null;placeLimit=50;render()});
+ V.querySelectorAll('[data-ps]').forEach(b=>b.onclick=()=>{UI.ps=b.dataset.ps;render()});
+ V.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{UI.place=b.dataset.p;UI.hl=null;placeLimit=50;render()});
+ V.querySelectorAll('[data-hl]').forEach(b=>b.onclick=()=>{const id=b.dataset.hl;const a=ACTS.find(x=>x.id===id);if(a&&UI.place!==placeOf(a)){UI.place=placeOf(a)}UI.hl=UI.hl===id?null:id;render();$('#map').scrollIntoView({behavior:'smooth',block:'center'})});
+ bindNav(keys);
+ const host=$('#map');const draw=()=>drawMap(host,selActs,mode).catch(console.error);draw();charts.push(draw);
+}
+function farthest(real){if(real.length<2)return '';const home=real[0].acts.find(a=>a.la!=null);if(!home)return '';let b=null,bd=-1;for(const p of real.slice(1)){const a=p.acts.find(x=>x.la!=null);if(!a)continue;const d=(a.la-home.la)**2+((a.lo-home.lo)*Math.cos(home.la*Math.PI/180))**2;if(d>bd){bd=d;b=p.k}}return b?b.split(',')[0]:''}
+
+const VIEWS=[['overview','Overview',vOverview],['compare','Compare',vCompare],['performance','Performance',vPerf],['records','Records',vRecords],['achievements','Achievements',vAch],['places','Places',vPlaces]];
 
 /* ---------- shell ---------- */
 $('#metric').innerHTML=Object.entries(M).map(([k,v])=>'<option value="'+k+'">'+v.l+'</option>').join('');
@@ -472,7 +579,8 @@ function status(){const s=$('#status');if(syncing){s.textContent=progTxt||'Synci
  if(META.synced){const m=Math.round((Date.now()-META.synced)/60000);s.textContent=num(ACTS.length)+' activities · synced '+(m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(META.synced).toLocaleDateString('en-GB'))+(META.noCache?' · not cached':'')}
  else s.textContent=mcpReady===false?'Strava connector not available here':'Not synced yet'}
 function setBusy(b){syncing=b;$('#syncBtn').disabled=b;$('#fullBtn').disabled=b;status()}
-const compact=a=>{const S=a.summary||{};return {id:String(a.id),n:a.name||'',s:a.sport_type||'Workout',t:a.start_local||'',d:+S.distance||0,mv:+S.moving_time||0,el:+S.elapsed_time||0,e:+S.elevation_gain||0,re:+S.relative_effort||0,cal:+S.total_calories||0,a:+S.achievement_count||0,p:+S.pr_count||0,k:+S.kudos_count||0}};
+const compact=a=>{const S=a.summary||{};const o={id:String(a.id),n:a.name||'',s:a.sport_type||'Workout',t:a.start_local||'',d:+S.distance||0,mv:+S.moving_time||0,el:+S.elapsed_time||0,e:+S.elevation_gain||0,re:+S.relative_effort||0,cal:+S.total_calories||0,a:+S.achievement_count||0,p:+S.pr_count||0,k:+S.kudos_count||0,loc:a.location_summary||''};
+ if(a.reduced_polyline){const p=decode(a.reduced_polyline.slice(0,40))[0];if(p){o.la=+p[0].toFixed(4);o.lo=+p[1].toFixed(4)}}return o};
 async function sync(full){
  if(syncing)return;const mcp=await MCP;if(!mcp){mcpReady=false;status();render();return}
  lastErr='';setBusy(true);
@@ -483,16 +591,18 @@ async function sync(full){
   const map=new Map(incremental?ACTS.map(a=>[a.id,a]):[]);
   let since=null;if(incremental){const d=new Date(Date.parse(ACTS[ACTS.length-1].t.slice(0,10)+'T00:00:00Z')-2*864e5);since=d.toISOString().slice(0,10)+'T00:00:00'}
   let after=null,n=0,guard=0;
-  do{const inp={first:100,ordering:'StartDateLocalDesc'};if(after)inp.after=after;if(since)inp.range_start=since;
+  do{const inp={first:100,ordering:'StartDateLocalDesc',include_polyline:true};if(after)inp.after=after;if(since)inp.range_start=since;
    const p=pl(await mcp.callTool('Strava','list_activities',inp));
-   for(const a of p.activities||[]){const c=compact(a);if(c.t){map.set(c.id,c);n++}}
+   const polys={};for(const a of p.activities||[]){const c=compact(a);if(c.t){map.set(c.id,c);n++;if(a.reduced_polyline){polys[c.id]=a.reduced_polyline;POLY.set(c.id,a.reduced_polyline);DEC.delete(c.id)}}}
+   await IDB.putMany(polys);
    progTxt=(incremental?'Checking new activities… ':'Loading activities… ')+num(n);status();
    $('#prog i').style.width=incremental?'60%':Math.min(95,10+guard*3)+'%';
    if(!incremental&&!ACTS.length&&UI.view)render();
    after=p.has_next_page?p.end_cursor:null}while(after&&++guard<400);
   ACTS=[...map.values()].sort((a,b)=>a.t<b.t?-1:a.t>b.t?1:0);prep();
   META.synced=Date.now();
-  META.noCache=!LS.set('sc.acts',ACTS.map(a=>({id:a.id,n:a.n,s:a.s,t:a.t,d:a.d,mv:a.mv,el:a.el,e:a.e,re:a.re,cal:a.cal,a:a.a,p:a.p,k:a.k})));
+  if(!incremental)META.v=DATA_V;
+  META.noCache=!LS.set('sc.acts',ACTS.map(a=>{const o={id:a.id,n:a.n,s:a.s,t:a.t,d:a.d,mv:a.mv,el:a.el,e:a.e,re:a.re,cal:a.cal,a:a.a,p:a.p,k:a.k,loc:a.loc};if(a.la!=null){o.la=a.la;o.lo=a.lo}return o}));
   LS.set('sc.meta',META);
  }catch(e){console.error(e);lastErr='Sync stopped: '+(e&&e.message||String(e))+(e&&e.retryable?' (temporary, try again)':'')}
  progTxt='';$('#prog i').style.width='100%';setTimeout(()=>{$('#prog i').style.width='0'},500);
@@ -501,7 +611,7 @@ function showWho(){if(META.athlete)$('#who').textContent=META.athlete.name+(META
 $('#syncBtn').onclick=()=>sync(false);
 $('#fullBtn').onclick=()=>sync(true);
 showWho();render();status();setInterval(status,60000);
-MCP.then(m=>{mcpReady=!!m;status();if(m){sync(false)}else render()});
+MCP.then(m=>{mcpReady=!!m;status();if(m){sync(ACTS.length>0&&META.v!==DATA_V)}else render()});
 
 /* ---------- desktop app ---------- */
 function drawIcon(){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#0a2540';x.beginPath();x.roundRect(8,8,240,240,54);x.fill();
